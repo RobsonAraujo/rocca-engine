@@ -1,0 +1,22 @@
+
+FROM python:3.13-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PORT=80 \
+    ROCCA_PRICES_PATH=/app/data/prices.csv
+
+WORKDIR /app
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+COPY api ./api
+COPY engine ./engine
+COPY samples ./samples
+
+RUN useradd --create-home rocca && mkdir -p /app/data && chown rocca /app/data
+USER rocca
+
+EXPOSE 80
+
+CMD ["sh", "-c", "uvicorn api.main:app --host 0.0.0.0 --port ${PORT} --proxy-headers --no-server-header"]
