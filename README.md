@@ -78,7 +78,7 @@ The body of `POST /recommendations` takes the fields described in
 |---|---|---|
 | 409 | No price file on the server | Call `POST /prices/refresh`, or send `prices` in the request |
 | 422 | Invalid input, e.g. a target of `60` instead of `0.60`, or an unknown preference key | The message says what to fix |
-| 502 | AI not configured, or the AI provider returned an error | The message includes the provider's error |
+| 502 | AI not configured, or the AI provider returned an error (e.g. a rate limit longer than 60 s) | The message includes the provider's error |
 | 503 | `MASSIVE_API_KEY` not set (`/prices/refresh`) | Add it to `.env` and restart the API |
 
 ### Security
@@ -226,6 +226,10 @@ The AI provider is chosen by whichever key is in `.env` (`engine/llm_client.py`)
 
 `LLM_MODEL` changes the model. `GET /health` or `python3 -m engine.llm_client which` shows which AI
 will be used.
+
+**Rate limits:** free tiers limit tokens per minute (Groq: 8,000, about one client explanation per
+minute). When the provider says how long to wait, the engine waits (up to 60 s) and retries; a
+longer limit, such as a daily one, returns the provider's error at once (HTTP 502 in the API).
 
 **Privacy:** free tiers may use prompts to improve their models, and the prompt contains the
 client's holdings. Use free tiers for testing with sample data; for real client data use a paid

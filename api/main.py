@@ -98,7 +98,8 @@ def recommendations(
     req: Annotated[s.RecommendationRequest, Body(openapi_examples=s.RECOMMENDATION_EXAMPLES)],
 ) -> dict:
     """Calls `engine.rocca_api.recommend_for_client()`. Runs in about a second; with
-    `explain` or `score_news_with_llm`, add the AI's response time."""
+    `explain` or `score_news_with_llm`, add the AI's response time (on free AI tiers, up to a
+    minute more when the rate limit asks to wait)."""
     if req.prices:
         prices = _engine_call(_inline_prices, req.prices)
     else:
@@ -118,7 +119,8 @@ def recommendations(
           responses={422: _ERR_422, 502: _ERR_502})
 def explanations(req: Annotated[s.ExplanationRequest, Body(openapi_examples=s.EXPLANATION_EXAMPLES)]):
     """Calls `engine.llm_client.explain_recommendation()`. Use it to write the text again
-    (e.g. when a check fails) without recomputing. Sends the recommendation to the AI provider."""
+    (e.g. when a check fails) without recomputing. Sends the recommendation to the AI provider.
+    On free AI tiers (Groq: about one explanation per minute) it may wait up to a minute."""
     return _engine_call(lc.explain_recommendation, req.recommendation, client_name=req.client_name)
 
 

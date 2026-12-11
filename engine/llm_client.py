@@ -152,6 +152,30 @@ def _client():
     return anthropic.Anthropic()
 
 
+MAX_RETRY_WAIT = 60.0      # seconds: the longest wait a provider may ask for before we give up
+_WAIT_IN_TEXT = re.compile(r"try again in ((?:\d+(?:\.\d+)?(?:h|ms|m|s))+)", re.I)
+_WAIT_UNITS = {"h": 3600.0, "m": 60.0, "s": 1.0, "ms": 0.001}
+
+
+def _retry_wait(r, attempt: int) -> Optional[float]:
+    """Seconds to wait before retrying a failed call: what the provider asks for (Retry-After
+    header, or e.g. "Please try again in 8.75s" in Groq's message), at least a short back-off.
+    None when the provider asks for longer than MAX_RETRY_WAIT (e.g. a daily limit): give up."""
+    backoff = 3.0 * (attempt + 1)
+    asked = None
+    try:
+        asked = float((getattr(r, "headers", None) or {}).get("retry-after"))
+    except (TypeError, ValueError):
+        m = _WAIT_IN_TEXT.search(getattr(r, "text", "") or "")
+        if m:
+            asked = sum(float(n) * _WAIT_UNITS[u.lower()]
+                        for n, u in re.findall(r"(\d+(?:\.\d+)?)(h|ms|m|s)", m.group(1), re.I))
+    if asked is None:
+        return backoff
+    wait = max(backoff, asked + 0.5)
+    return wait if wait <= MAX_RETRY_WAIT else None
+
+
 def _call_openai_compatible(p: str, model: str, prompt: str, system: Optional[str], max_tokens: int) -> str:
     import time
     import requests
@@ -169,9 +193,11 @@ def _call_openai_compatible(p: str, model: str, prompt: str, system: Optional[st
             r = requests.post(url, headers=headers, json=body, timeout=120)
         except requests.RequestException as e:
             raise RuntimeError(f"{p}: cannot reach {base} ({type(e).__name__})") from e
-        if r.status_code in (429, 500, 502, 503) and attempt < 2:     # free tiers: brief back-off
-            time.sleep(3 * (attempt + 1))
-            continue
+        if r.status_code in (429, 500, 502, 503) and attempt < 2:     # free tiers: wait and retry
+            wait = _retry_wait(r, attempt)
+            if wait is not None:                    # None: asks for too long; report it below
+                time.sleep(wait)
+                continue
         if r.status_code != 200:
             raise RuntimeError(f"{p} API error {r.status_code}: {r.text[:300]}")
         text = (r.json().get("choices") or [{}])[0].get("message", {}).get("content") or ""

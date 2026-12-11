@@ -94,6 +94,43 @@ try:
     os.environ["ROCCA_LLM_PROVIDER"] = "ollama"
     assert lc.llm_configured() and "llama3.1" in lc.describe_provider()
     del os.environ["ROCCA_LLM_PROVIDER"]
+
+    # rate limits: wait what the provider asks for (header or message), at least a short back-off;
+    # give up at once when it asks for longer than MAX_RETRY_WAIT (e.g. a daily limit)
+    class _R:
+        def __init__(self, text, headers=None): self.text, self.headers = text, headers
+    assert lc._retry_wait(_R('{"error": "rate limited"}'), 0) == 3.0
+    assert lc._retry_wait(_R("Please try again in 8.7525s. Need more tokens?"), 0) == 8.7525 + 0.5
+    assert lc._retry_wait(_R("Please try again in 0m45s."), 0) == 45.5
+    assert lc._retry_wait(_R("Please try again in 520ms."), 1) == 6.0
+    assert lc._retry_wait(_R("x", {"retry-after": "20"}), 0) == 20.5
+    assert lc._retry_wait(_R("Please try again in 12m3s."), 0) is None
+    assert lc._retry_wait(_Resp(429, {"error": "rate limited"}), 0) == 3.0      # no headers at all
+
+    def _seq(*responses):
+        it = iter(responses)
+        def post(url, headers=None, json=None, timeout=None):
+            sent.append((url, headers, json))
+            return next(it)
+        return post
+    _ok = _Resp(200, {"choices": [{"message": {"content": "In short. This is not investment advice."}}]})
+    slept = []
+    _time.sleep = slept.append
+    os.environ["GROQ_API_KEY"] = "test-key"
+    sent.clear()
+    _requests.post = _seq(_Resp(429, {"error": {"message": "Please try again in 8.7525s."}}), _ok)
+    lc.explain_recommendation(out)
+    assert len(sent) == 2 and slept == [8.7525 + 0.5], slept             # waited what Groq asked
+    sent.clear(); slept.clear()
+    _requests.post = _seq(_Resp(429, {"error": {"message": "Rate limit reached on requests per day "
+                                                           "(RPD). Please try again in 12m3s."}}))
+    try:
+        lc.explain_recommendation(out)
+        raise AssertionError("should give up when asked to wait too long")
+    except RuntimeError as e:
+        assert "429" in str(e) and "12m3s" in str(e), e
+    assert len(sent) == 1 and not slept, "no pointless waiting"
+    del os.environ["GROQ_API_KEY"]
 finally:
     _requests.post, _time.sleep = _orig_post, _orig_sleep
     for k in ("GROQ_API_KEY", "OPENROUTER_API_KEY", "ROCCA_LLM_PROVIDER", "LLM_MODEL"):
