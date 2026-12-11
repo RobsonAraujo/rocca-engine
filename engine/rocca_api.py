@@ -69,7 +69,7 @@ def build_config(preferences: Optional[dict], candidates=None) -> pm.ModelConfig
 def recommend_for_client(positions, balances, preferences: Optional[dict],
                          prices: Union[pd.DataFrame, str], news=None, explain: bool = False,
                          score_news_with_llm: bool = False, candidates=None,
-                         client_name: Optional[str] = None) -> dict:
+                         client_name: Optional[str] = None, explain_style: str = "standard") -> dict:
     """Proposed trades for one account. Returns a JSON-serialisable dict.
     See README.md for the input formats and the output fields."""
     snap = st.from_snaptrade(positions=positions, balances=balances)
@@ -91,7 +91,8 @@ def recommend_for_client(positions, balances, preferences: Optional[dict],
     out["warnings"] = snap.warnings + out.get("warnings", [])
     if explain:
         from . import llm_client as lc
-        res = lc.explain_recommendation(out, client_name=client_name)
+        res = lc.explain_recommendation(out, client_name=client_name, style=explain_style)
         out["client_explanation"] = res["text"]
         out["client_explanation_checks"] = res["checks"]
+        out["ai"] = res["ai"]
     return json.loads(json.dumps(out, default=str))           # guarantee plain JSON types

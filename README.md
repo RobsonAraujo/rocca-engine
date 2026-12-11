@@ -1,7 +1,8 @@
 # Rocca engine
 
 Turns a client's brokerage account (via SnapTrade), their preferences and optional news (Massive)
-into **proposed** trades, plus an optional plain-English explanation written by an AI.
+into **proposed** trades, plus an optional plain-English explanation written by an AI, and answers
+the client's questions about their portfolio (`POST /chat`).
 **It never places trades:** the app shows the proposal and the client approves.
 
 Use it as an **HTTP API** (FastAPI, with Swagger docs) or as a **Python function**: same engine,
@@ -49,17 +50,21 @@ python3 -m api                  # options: --port 8080, --no-reload
 
 | Method | Path | What it does |
 |---|---|---|
-| GET | `/health` | Status, AI in use, whether the Massive key is set, price file summary (never key values) |
+| GET | `/health` | Status, AI in use and its tier (`free`, `paid`, `local`, `none`), whether the Massive key is set, price file summary (never key values) |
 | POST | `/recommendations` | **Proposed trades for one account** (`recommend_for_client()`) |
 | POST | `/explanations` | AI text for a recommendation already computed (write it again without recomputing) |
+| POST | `/chat` | **Answers the client's question** about the account sent: computes the recommendation, then the AI answers from it and names the charts to draw (`show`) |
 | GET | `/prices` | What the server's price file holds |
 | POST | `/prices/refresh` | Downloads or resumes prices from Massive into the price file |
 
 Typical flow:
-1. `GET /health`: check the AI and the price file.
-2. `POST /prices/refresh` if the price file is missing or lacks the client's tickers.
+1. `GET /health`: check the AI (a `free` tier can make an answer wait up to a minute) and the prices.
+2. `POST /prices/refresh` if the price file is missing (a fresh server returns 409 until then).
 3. `POST /recommendations` with the SnapTrade positions and balances and the client's preferences.
+   Tickers with no prices are listed in `coverage.unpriced`, and their download starts in the
+   background (`coverage.fetching`): ask again in a few minutes to include them.
 4. Show `client_explanation` only when `client_explanation_checks` pass (see [Output](#output)).
+5. `POST /chat` with the conversation so far and the same account data, for the client's questions.
 
 ```bash
 curl -s http://127.0.0.1:8000/recommendations -H 'Content-Type: application/json' -d '{
@@ -74,17 +79,30 @@ The body of `POST /recommendations` takes the fields described in
 
 ### Errors
 
-| Code | When | What to do |
-|---|---|---|
-| 409 | No price file on the server | Call `POST /prices/refresh`, or send `prices` in the request |
-| 422 | Invalid input, e.g. a target of `60` instead of `0.60`, or an unknown preference key | The message says what to fix |
-| 502 | AI not configured, or the AI provider returned an error (e.g. a rate limit longer than 60 s) | The message includes the provider's error |
-| 503 | `MASSIVE_API_KEY` not set (`/prices/refresh`) | Add it to `.env` and restart the API |
+Every error is `{"detail": "...", "code": "..."}`. `detail` is for developers and logs; show the
+client a message chosen from `code`. Validation errors never echo the request back.
+
+| HTTP | `code` | When | What to do |
+|---|---|---|---|
+| 401 | `unauthorized` | `ROCCA_ENGINE_API_KEY` is set and `X-API-Key` is missing or wrong | Send the key |
+| 409 | `prices_missing` | No price file on the server | Call `POST /prices/refresh`, or send `prices` in the request |
+| 422 | `invalid_input` | Invalid input, e.g. a target of `60` instead of `0.60`, an unknown preference key, or positions in a format the engine does not recognise | `detail` says what to fix |
+| 502 | `ai_not_configured` | No AI key on the server | Add one to `.env` |
+| 502 | `ai_rate_limited` | The AI provider asks to wait longer than the engine waits (e.g. a free tier's daily limit). `retry_after_seconds` when the provider says | Try later, or use a paid tier |
+| 502 | `ai_provider_error` | The AI provider failed or did not answer in time | Try again |
+| 503 | `massive_not_configured` | `MASSIVE_API_KEY` not set (`/prices/refresh`) | Add it to `.env` and restart the API |
+| 500 | `internal` | A bug. The log has the stack, never the request body | Report it |
+
+**AI timing.** Answers the app waits for (`/chat`, `/explanations`, `explain`) take at most about
+75 s: at most 2 attempts of 30 s, including the wait a free tier's rate limit asks for. Responses
+carry `ai: {provider, model, tier, waited_seconds, elapsed_seconds}` so the app can say why it took long.
 
 ### Security
 
-Fields accept JSON only, never file paths. The API listens on 127.0.0.1 (this computer only) and
-has **no login yet**: add authentication before exposing it to a network.
+Fields accept JSON only, never file paths. Set `ROCCA_ENGINE_API_KEY` whenever the API is reachable
+from a network: every endpoint then requires the header `X-API-Key` (Swagger: "Authorize"). Without
+it the API is open, which is fine only on 127.0.0.1. Call it from a server, never from a browser
+(the key would be public): it sends no CORS headers on purpose.
 
 ## Inputs
 
@@ -96,12 +114,14 @@ The same for the API body and the Python function. **All percentages are fractio
 
 | Field | Source |
 |---|---|
-| `positions` | SnapTrade `GET /accounts/{accountId}/positions`, as returned |
+| `positions` | SnapTrade `GET /accounts/{accountId}/positions/all` (`{"results": [...]}`, or the `results` list), as returned. The older `GET /accounts/{accountId}/positions` list and holdings response still work |
 | `balances` | SnapTrade `GET /accounts/{accountId}/balances`, as returned |
 
 The app's back end calls SnapTrade and passes the responses on; the engine does not call
-SnapTrade. Crypto, options, short positions and non-USD holdings are ignored with a warning;
-money-market funds count as cash.
+SnapTrade. Crypto, options, bonds, short positions and non-USD holdings are ignored with a warning;
+money-market funds (`cash_equivalent`) count as cash; `cash` items are skipped (the balances carry
+the cash). To analyse several accounts together, concatenate their positions and balances. Positions
+in a format the engine does not recognise are an error (422), never an all-cash account.
 
 ### Preferences
 
@@ -160,9 +180,21 @@ sentiment labels are used; `score_news_with_llm: true` has the AI score each art
 | `assets` | Per ticker: current/target weights, `reason_codes`, news headlines used |
 | `current`, `after_trades` | Risk before/after: volatility, effective number of positions, cash, risk contribution |
 | `allocation_mode` | `"user_targets"` (client's targets) or `"model"` (model picks the mix) |
+| `coverage` | `unpriced`: tickers with no price data, left out of the analysis; `frozen`: too little history, held as they are; `fetching`: unpriced tickers being downloaded now |
 | `warnings`, `model_notes` | Caveats the app or the AI should pass on |
-| `client_explanation` | Plain-English proposal (only with `explain`) |
+| `client_explanation` | Plain-English proposal (only with `explain`; `explain_style: "simple"` for no jargon). Paragraphs, bullets and **bold**, no tables |
 | `client_explanation_checks` | Automatic checks on that text |
+| `ai` | Which AI wrote the text, its tier and how long it waited (only with `explain`) |
+
+### Chat
+
+`POST /chat` takes `messages` (the conversation, oldest first, ending with the client's question;
+at most 20), the same account fields as `/recommendations`, `style` (`standard` or `simple`) and an
+optional `portfolio_label` ("All accounts"). It returns `answer` (plain text with short paragraphs,
+bullets and **bold**), `show` (up to two charts among `risk`, `risk_sources`, `trades`, `mix`),
+`checks` (`forbidden_phrases` must be empty before showing the answer), `ai` and the full
+`recommendation`, so the app draws the charts from the model's numbers, never the AI's. Nothing is
+stored: send the conversation each time. The client's name is never sent to the AI.
 
 **Before showing `client_explanation` to a client**, check `client_explanation_checks`: every
 traded ticker mentioned (`missing_traded_tickers` empty), no promissory wording
@@ -203,6 +235,28 @@ python3 -m scripts.run_recommendation --snaptrade-positions samples/snaptrade_po
   --snaptrade-balances samples/snaptrade_balances.json --preferences samples/preferences.json \
   --prices data/prices.csv --news samples/massive_news_sample.json --explain --out proposal.json
 ```
+
+## Deploy
+
+Run it on a server next to the app, with `ROCCA_ENGINE_API_KEY` set and the app holding the same key.
+The only state is the price file (`ROCCA_PRICES_PATH`, default `data/prices.csv`, plus `data/cache`):
+it must survive restarts, and a new server answers 409 until `POST /prices/refresh` has run.
+
+**Container (recommended):** the `Dockerfile` runs `uvicorn` without reload on `$PORT`. Mount a
+volume on `/app/data`. Works as is on Railway, Render, Fly or Cloud Run with a volume.
+
+```bash
+docker build -t rocca-engine .
+docker run -p 8000:8000 --env-file .env -v rocca-data:/app/data rocca-engine
+```
+
+**Vercel (Python functions):** possible, but not ready yet. It would need:
+- the price file in external storage (e.g. Vercel Blob), since the function's disk is read-only
+  apart from `/tmp`, which does not persist;
+- a daily Vercel Cron calling `POST /prices/refresh`, because background downloads after a
+  response (`coverage.fetching`) are not reliable on serverless;
+- a check that numpy and pandas fit the function size limit, and acceptance of a cold start of a
+  few seconds.
 
 ## Keys and AI providers
 

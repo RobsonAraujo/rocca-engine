@@ -11,9 +11,13 @@ inputs of portfolio_model.recommend():
     cost_basis      {ticker: average purchase price}   (reported; not yet used)
 
 Accepted inputs (any one of these):
-  * positions list + balances list   - the current SnapTrade endpoints
-        GET /accounts/{accountId}/positions   -> [ {symbol: {...}, units, price, ...}, ... ]
-        GET /accounts/{accountId}/balances    -> [ {currency: {code}, cash, buying_power}, ... ]
+  * positions + balances               - the current SnapTrade endpoints
+        GET /accounts/{accountId}/positions/all -> {results: [ {instrument: {symbol, kind, currency},
+                                                    units, price, currency}, ... ], data_freshness}
+                                           (the results list alone is accepted too; units and price
+                                           may be decimal strings, as SnapTrade sends them)
+        GET /accounts/{accountId}/positions     -> [ {symbol: {...}, units, price, ...}, ... ]
+        GET /accounts/{accountId}/balances      -> [ {currency: {code}, cash, buying_power}, ... ]
   * the older holdings response       - {account, balances, positions, option_positions, ...}
         (deprecated by SnapTrade; still accepted)
   * a single file {"positions": [...], "balances": [...]} that you assemble yourself
@@ -28,6 +32,10 @@ from dataclasses import asdict, dataclass, field
 from typing import Optional
 
 SKIP_TYPES = {"crypto"}          # SnapTrade security type codes the model does not handle
+# positions/all `instrument.kind` values the model does not handle. Cash is skipped without a
+# warning: SnapTrade reports it again in the balances.
+SKIP_KINDS = {"crypto", "option", "future", "futures", "bond"}
+CASH_KINDS = {"cash"}
 
 
 @dataclass
@@ -72,7 +80,25 @@ def _ticker(pos: dict) -> Optional[str]:
     return None
 
 
+def _from_instrument(pos: dict) -> dict:
+    """A positions/all item -> the fields the loop below reads, in the older layout."""
+    inst = pos["instrument"]
+    cur = pos.get("currency") or inst.get("currency")
+    code = cur.get("code") if isinstance(cur, dict) else cur
+    return {"symbol": inst.get("symbol"), "units": pos.get("units"), "price": pos.get("price"),
+            "currency": {"code": code} if code else None,
+            "kind": str(inst.get("kind") or "").lower() or None,
+            "cash_equivalent": pos.get("cash_equivalent"),
+            "average_purchase_price": pos.get("average_purchase_price")}
+
+
+def _is_instrument_item(pos) -> bool:
+    return isinstance(pos, dict) and isinstance(pos.get("instrument"), dict)
+
+
 def _type_code(pos: dict) -> Optional[str]:
+    if pos.get("kind"):
+        return pos["kind"]
     try:
         return str(pos["symbol"]["symbol"]["type"]["code"]).lower()
     except (KeyError, TypeError):
@@ -99,7 +125,13 @@ def from_snaptrade(positions=None, balances=None, holdings_response=None,
     bal_list = _load(balances)
     account = {}
 
+    if isinstance(pos_list, dict) and isinstance(pos_list.get("results"), list):
+        pos_list = pos_list["results"]                   # positions/all response
     if isinstance(pos_list, dict):                       # combined file or holdings response
+        if not {"positions", "balances", "account", "option_positions"} & set(pos_list):
+            raise ValueError("positions: unrecognised format. Send the SnapTrade positions/all "
+                             "response ({\"results\": [...]}), the positions list, or "
+                             "{\"positions\": [...], \"balances\": [...]}.")
         hr, pos_list = pos_list, None
     if hr is not None:
         account = hr.get("account") or {}
@@ -111,9 +143,21 @@ def from_snaptrade(positions=None, balances=None, holdings_response=None,
     pos_list = pos_list or []
     bal_list = bal_list or []
 
+    if not isinstance(pos_list, list) or not all(isinstance(p, dict) for p in pos_list):
+        raise ValueError("positions: expected a list of SnapTrade positions.")
+    pos_list = [_from_instrument(p) if _is_instrument_item(p) else p for p in pos_list]
+    securities = [p for p in pos_list if _type_code(p) not in CASH_KINDS]
+    if securities and not any(_ticker(p) for p in securities):
+        # Without this the account would silently look like cash only.
+        raise ValueError("positions: no position has a ticker. Send SnapTrade's positions/all "
+                         "response or the positions list, as returned.")
+
     holdings, prices, basis = {}, {}, {}
     cash = 0.0
     for p in pos_list:
+        code = _type_code(p)
+        if code in CASH_KINDS:
+            continue
         t = _ticker(p)
         units = p.get("units")
         if units is None:
@@ -123,12 +167,11 @@ def from_snaptrade(positions=None, balances=None, holdings_response=None,
             continue
         units = float(units)
         price = p.get("price")
-        code = _type_code(p)
         cur = _currency(p)
         if cur and cur != base_currency:
             warnings.append(f"{t}: priced in {cur}, not {base_currency}; ignored (no FX conversion yet).")
             continue
-        if code in SKIP_TYPES:
+        if code in SKIP_TYPES or code in SKIP_KINDS:
             warnings.append(f"{t}: security type '{code}' is not handled by the model; ignored.")
             continue
         if p.get("cash_equivalent"):

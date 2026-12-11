@@ -1,0 +1,11 @@
+.env
+.venv/
+.git/
+__pycache__/
+*.pyc
+data/
+results/
+tests/
+scripts/
+news_log.jsonl
+quickstart_output.json

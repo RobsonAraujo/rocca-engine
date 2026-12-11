@@ -489,9 +489,12 @@ def recommend(holdings: dict[str, float], cash: float, prices: pd.DataFrame,
         if t not in modeled:
             warnings.append(f"Target {t} cannot be traded by the model (no or too little price "
                             "history); its share is kept in cash.")
+    # Which tickers the model could not use, for the app to show (and the API to fetch).
+    # `fetching` is filled by the API when it starts downloading the unpriced ones.
+    coverage = {"unpriced": list(unpriced), "frozen": list(frozen), "fetching": []}
     if not modeled:
         warnings.append("No asset has enough history; no recommendation possible.")
-        return {"status": "insufficient_data", "warnings": warnings}
+        return {"status": "insufficient_data", "warnings": warnings, "coverage": coverage}
 
     # ---- 3. Risk model ------------------------------------------------------
     P = prices[modeled].dropna()
@@ -794,6 +797,7 @@ def recommend(holdings: dict[str, float], cash: float, prices: pd.DataFrame,
         "position_limits": limits,
         "turnover_fraction": round(sum(d["amount_usd"] for d in trade_list) / V, 4),
         "assets": assets,
+        "coverage": coverage,
         "warnings": warnings,
         "solver_iterations": iters,
         "prior": prior_kind,

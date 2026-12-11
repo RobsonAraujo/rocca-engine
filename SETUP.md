@@ -172,6 +172,24 @@ appears below. `POST /recommendations` gives the same trades as Step 6.
 
 The API runs only on your computer while that terminal is open. Press Ctrl+C there to stop it.
 
+## Step 9 (optional): connect the Rocca web app
+
+The web app (the `rocca` folder) calls this API from its server.
+
+1. Make up a key and put it in this folder's `.env`, on its own line. Generate a random one with
+   `python3 -c "import secrets; print(secrets.token_urlsafe(32))"`:
+   ```
+   ROCCA_ENGINE_API_KEY=the-key-you-generated
+   ```
+2. In the web app's `.env.local`, add the same key and the address of this API:
+   ```
+   ROCCA_ENGINE_URL=http://127.0.0.1:8000
+   ROCCA_ENGINE_API_KEY=the-key-you-generated
+   ```
+3. Restart both (`python3 -m api` here, `pnpm dev` there).
+
+With a key set, Swagger needs it too: click **Authorize** at the top of `/docs` and paste it.
+
 ---
 
 ## If something goes wrong

@@ -141,6 +141,13 @@ def quality_report(px: pd.DataFrame) -> dict:
     return rep
 
 
+def _write_csv_atomically(df: pd.DataFrame, path: str) -> None:
+    """Readers (the API) see the old file or the new one, never half of it."""
+    tmp = f"{path}.{os.getpid()}.tmp"
+    df.to_csv(tmp)
+    os.replace(tmp, path)
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--tickers", help="comma-separated tickers")
@@ -199,7 +206,7 @@ def main(argv=None) -> int:
                     old = get(aliases[t])
                     if len(old):
                         c = old.combine_first(c) if len(c) else old
-                pd.DataFrame({t: c}).to_csv(path)
+                _write_csv_atomically(pd.DataFrame({t: c}), path)
             except Exception as e:                          # keep going; report at the end
                 print(f"{t}: FAILED ({e})", file=sys.stderr)
                 failed.append(t)
@@ -217,7 +224,7 @@ def main(argv=None) -> int:
             json.dump({"failed": failed, "no_data": empty}, f, indent=1)
     px = pd.DataFrame(cols).sort_index()
     px.index.name = "date"
-    px.to_csv(a.out)
+    _write_csv_atomically(px, a.out)
     rep = quality_report(px)
     with open(os.path.splitext(a.out)[0] + "_quality.json", "w") as f:
         json.dump(rep, f, indent=1)

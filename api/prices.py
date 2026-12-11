@@ -9,7 +9,9 @@ prices.py: the server-side price file the API uses when a request sends no price
 from __future__ import annotations
 
 import json
+import logging
 import os
+import re
 import shutil
 import threading
 from pathlib import Path
@@ -21,6 +23,13 @@ from engine.rocca_api import DEFAULT_CANDIDATES
 
 ROOT = Path(__file__).resolve().parents[1]
 _refresh_lock = threading.Lock()           # one download at a time writes the file
+log = logging.getLogger("rocca.prices")
+
+# Tickers waiting to be downloaded in the background, and whether a worker is draining them.
+_pending: set[str] = set()
+_pending_lock = threading.Lock()
+_worker_active = False
+_TICKER = re.compile(r"^[A-Z][A-Z0-9.\-]{0,9}$")
 
 
 class PricesUnavailable(Exception):
@@ -98,3 +107,39 @@ def refresh(tickers: list[str], years: float, fresh: bool) -> dict:
     failed, no_data = report.get("failed", []), report.get("no_data", [])
     return {**info(), "requested": wanted, "failed": failed, "no_data": no_data,
             "complete": not failed and not no_data}
+
+
+def queue_fill(tickers: list[str]) -> tuple[list[str], bool]:
+    """Queues tickers that have no prices yet. Returns (tickers queued or already being fetched,
+    whether the caller must start drain() in the background). Needs MASSIVE_API_KEY."""
+    global _worker_active
+    if not os.environ.get("MASSIVE_API_KEY"):
+        return [], False
+    wanted = [t for t in dict.fromkeys(t.strip().upper() for t in tickers) if _TICKER.match(t)]
+    if not wanted:
+        return [], False
+    with _pending_lock:
+        _pending.update(wanted)
+        start = not _worker_active
+        _worker_active = True
+    return wanted, start
+
+
+def drain() -> None:
+    """Downloads queued tickers until the queue is empty. Runs after the response is sent; on
+    the free Massive plan this takes minutes. Failures are logged and retried on a later request."""
+    global _worker_active
+    while True:
+        with _pending_lock:
+            batch = sorted(_pending)
+            _pending.clear()
+            if not batch:
+                _worker_active = False
+                return
+        try:
+            res = refresh(batch, years=3, fresh=False)
+            if not res["complete"]:
+                log.warning("Background price fill incomplete: failed=%s no_data=%s",
+                            res["failed"], res["no_data"])
+        except Exception as e:                      # keep the worker alive for later requests
+            log.warning("Background price fill failed: %s", type(e).__name__)

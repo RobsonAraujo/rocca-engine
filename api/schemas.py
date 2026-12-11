@@ -11,7 +11,7 @@ import json
 from pathlib import Path
 from typing import Any, Literal, Optional, Union
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 SAMPLES = Path(__file__).resolve().parents[1] / "samples"
 
@@ -54,9 +54,11 @@ class Preferences(BaseModel):
 class RecommendationRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     positions: Union[list[dict[str, Any]], dict[str, Any]] = Field(
-        ..., description="SnapTrade `GET /accounts/{accountId}/positions` response (a list), as returned. "
-                         "Also accepted: the older SnapTrade holdings response, or "
-                         '{"positions": [...], "balances": [...]}.')
+        ..., description="SnapTrade `GET /accounts/{accountId}/positions/all` response "
+                         '({"results": [...]}) or its `results` list, as returned. Also accepted: the '
+                         "`GET /accounts/{accountId}/positions` list, the older holdings response, or "
+                         '{"positions": [...], "balances": [...]}. Positions of several accounts can be '
+                         "concatenated into one list to analyse them together.")
     balances: Optional[list[dict[str, Any]]] = Field(
         None, description="SnapTrade `GET /accounts/{accountId}/balances` response (a list), as returned.")
     preferences: Optional[Preferences] = Field(
@@ -73,6 +75,8 @@ class RecommendationRequest(BaseModel):
     score_news_with_llm: bool = Field(
         False, description="Score each news article with the AI instead of the vendor's sentiment labels.")
     client_name: Optional[str] = Field(None, description="Used in the AI text (explain=true).")
+    explain_style: Literal["standard", "simple"] = Field(
+        "standard", description="`simple`: no jargon, shorter (explain=true).")
     candidates: Optional[list[str]] = Field(
         None, description="Assets the model may buy when the client sets no targets. "
                           "Default: VTI, VXUS, BND, GLD.")
@@ -83,6 +87,39 @@ class ExplanationRequest(BaseModel):
     recommendation: dict[str, Any] = Field(
         ..., description="The JSON returned by POST /recommendations, as returned.")
     client_name: Optional[str] = None
+    style: Literal["standard", "simple"] = Field("standard", description="`simple`: no jargon, shorter.")
+
+
+class ChatMessage(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    role: Literal["user", "assistant"]
+    content: str = Field(..., min_length=1, max_length=4000)
+
+
+class ChatRequest(BaseModel):
+    """A question about the portfolio. The engine computes the recommendation for the account
+    sent, then the AI answers from it. Nothing is stored: send the conversation each time."""
+    model_config = ConfigDict(extra="forbid")
+    messages: list[ChatMessage] = Field(
+        ..., min_length=1, max_length=20,
+        description="The conversation so far, oldest first; the last one is the client's question.")
+    positions: Union[list[dict[str, Any]], dict[str, Any]] = Field(
+        ..., description="As in POST /recommendations.")
+    balances: Optional[list[dict[str, Any]]] = None
+    preferences: Optional[Preferences] = None
+    news: Optional[Union[dict[str, Any], list[dict[str, Any]]]] = None
+    prices: Optional[dict[str, dict[str, Optional[float]]]] = None
+    candidates: Optional[list[str]] = None
+    style: Literal["standard", "simple"] = Field("standard", description="`simple`: no jargon, shorter.")
+    portfolio_label: Optional[str] = Field(
+        None, max_length=120, description='What the data covers, e.g. "All accounts" or "Robinhood ****8443".')
+
+    @field_validator("messages")
+    @classmethod
+    def _ends_with_question(cls, v: list[ChatMessage]) -> list[ChatMessage]:
+        if v[-1].role != "user":
+            raise ValueError("the last message must be the client's question (role 'user')")
+        return v
 
 
 class RefreshRequest(BaseModel):
@@ -115,6 +152,25 @@ class RiskSnapshot(BaseModel):
     risk_contribution: dict[str, float] = Field(default_factory=dict, description="Share of risk per ticker.")
 
 
+class Coverage(BaseModel):
+    unpriced: list[str] = Field(default_factory=list,
+                                description="Tickers with no price data: left out of the analysis.")
+    frozen: list[str] = Field(default_factory=list,
+                              description="Tickers with too little history: held as they are.")
+    fetching: list[str] = Field(default_factory=list,
+                                description="Unpriced tickers whose prices are being downloaded now; "
+                                            "ask again in a few minutes to include them.")
+
+
+class AIMeta(BaseModel):
+    provider: str
+    model: str
+    tier: Literal["free", "paid", "local"] = Field(
+        ..., description="Free tiers are rate limited: an answer can wait up to a minute.")
+    waited_seconds: float = Field(..., description="Time spent waiting for the provider's rate limit.")
+    elapsed_seconds: float
+
+
 class ExplanationChecks(BaseModel):
     missing_traded_tickers: list[str] = Field(..., description="Must be empty before showing the text.")
     unknown_tickers_mentioned: list[str]
@@ -137,14 +193,32 @@ class RecommendationOut(BaseModel):
     after_trades: Optional[RiskSnapshot] = None
     warnings: list[str] = Field(default_factory=list)
     model_notes: list[str] = Field(default_factory=list)
+    coverage: Optional[Coverage] = None
     client_explanation: Optional[str] = Field(None, description="Only with explain=true.")
     client_explanation_checks: Optional[ExplanationChecks] = Field(
         None, description="Show client_explanation only when these checks pass.")
+    ai: Optional[AIMeta] = Field(None, description="Only with explain=true.")
 
 
 class ExplanationOut(BaseModel):
     text: str
     checks: ExplanationChecks
+    ai: AIMeta
+
+
+class ChatChecks(BaseModel):
+    forbidden_phrases: list[str] = Field(..., description="Must be empty before showing the answer.")
+    unknown_tickers_mentioned: list[str]
+    word_count: int
+
+
+class ChatOut(BaseModel):
+    answer: str = Field(..., description="Plain text with short paragraphs, '- ' bullets and **bold**.")
+    show: list[Literal["risk", "risk_sources", "trades", "mix"]] = Field(
+        ..., description="Charts to draw beside the answer, from `recommendation`.")
+    checks: ChatChecks
+    ai: AIMeta
+    recommendation: dict[str, Any] = Field(..., description="As returned by POST /recommendations.")
 
 
 class PricesInfo(BaseModel):
@@ -166,12 +240,20 @@ class RefreshOut(PricesInfo):
 class HealthOut(BaseModel):
     status: Literal["ok"]
     ai: str = Field(..., description='AI provider and models used for explain/scoring, or "none".')
+    ai_tier: Literal["free", "paid", "local", "none"] = Field(
+        ..., description="Free tiers are rate limited: an AI answer can take up to a minute.")
     massive_key_set: bool
     prices: PricesInfo
 
 
 class ErrorOut(BaseModel):
-    detail: str
+    detail: str = Field(..., description="What went wrong, for logs and developers.")
+    code: Literal["unauthorized", "invalid_input", "prices_missing", "massive_not_configured",
+                  "ai_not_configured", "ai_rate_limited", "ai_provider_error", "not_found",
+                  "internal"] = Field(
+        ..., description="Stable, machine-readable: map it to the message the client sees.")
+    retry_after_seconds: Optional[float] = Field(
+        None, description="With ai_rate_limited, when the provider says how long to wait.")
 
 
 # ---------------------------------------------------------------------------
@@ -220,6 +302,16 @@ EXPLANATION_EXAMPLES = {
                 "warnings": ["Targets add up to 95.0%; the remaining 5.0% is kept in cash."],
             },
         },
+    },
+}
+
+CHAT_EXAMPLES = {
+    "risk_question": {
+        "summary": "How risky is my portfolio?",
+        "description": "Needs an AI key in .env. Sends the holdings to the AI provider: test data only on free tiers.",
+        "value": {"messages": [{"role": "user", "content": "How risky is my portfolio?"}],
+                  "positions": _POS, "balances": _BAL, "preferences": _sample("preferences.json"),
+                  "portfolio_label": "All accounts"},
     },
 }
 
