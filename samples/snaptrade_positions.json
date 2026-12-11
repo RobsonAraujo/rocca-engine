@@ -1,0 +1,16 @@
+[
+  {"symbol": {"id": "a1", "description": "NVIDIA Corp",
+              "symbol": {"id": "u1", "symbol": "NVDA", "raw_symbol": "NVDA", "description": "NVIDIA Corp",
+                         "currency": {"id": "c1", "code": "USD", "name": "US Dollar"},
+                         "type": {"id": "t1", "code": "cs", "description": "Common Stock", "is_supported": true}},
+              "is_quotable": true, "is_tradable": true},
+   "units": 10, "price": 201.15, "open_pnl": 812.4, "fractional_units": 10, "average_purchase_price": 120.0},
+  {"symbol": {"symbol": {"symbol": "TSLA", "currency": {"code": "USD"}, "type": {"code": "cs"}}},
+   "units": 25, "price": 50.59, "average_purchase_price": 61.2},
+  {"symbol": {"symbol": {"symbol": "AAPL", "currency": {"code": "USD"}, "type": {"code": "cs"}}},
+   "units": 20.5, "price": 92.01, "average_purchase_price": 80.0},
+  {"symbol": {"symbol": {"symbol": "SPAXX", "currency": {"code": "USD"}, "type": {"code": "oef"}}},
+   "units": 300, "price": 1.0, "cash_equivalent": true},
+  {"symbol": {"symbol": {"symbol": "BTC", "currency": {"code": "USD"}, "type": {"code": "crypto"}}},
+   "units": 0.01, "price": 95000}
+]

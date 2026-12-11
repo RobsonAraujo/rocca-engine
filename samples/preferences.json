@@ -1,0 +1,5 @@
+{"risk_profile": "moderate",
+ "targets": {"S&P 500": 0.60, "NVDA": 0.20, "BND": 0.15},
+ "target_tolerance": 0.05,
+ "untargeted_holdings": "sell",
+ "limits": {"per_ticker": {"TSLA": 0.05}}}

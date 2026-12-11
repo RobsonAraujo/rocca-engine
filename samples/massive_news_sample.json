@@ -1,0 +1,30 @@
+{
+  "status": "OK",
+  "request_id": "6a2f9c1e8b7d4e03a5c1f2b9d8e7a6c4",
+  "count": 1,
+  "next_url": "https://api.massive.com/v2/reference/news?cursor=...",
+  "results": [
+    {
+      "id": "8f3c2a1b9e7d6c5a4b3f2e1d0c9b8a7f6e5d4c3b2a1f0e9d8c7b6a5f4e3d2c1b",
+      "publisher": {
+        "name": "Investing.com",
+        "homepage_url": "https://www.investing.com/",
+        "logo_url": "https://s3.massive.com/public/assets/news/logos/investing.png",
+        "favicon_url": "https://s3.massive.com/public/assets/news/favicons/investing.ico"
+      },
+      "title": "Nvidia reports record data center revenue",
+      "author": "Staff",
+      "published_utc": "2026-11-19T20:42:00Z",
+      "article_url": "https://www.investing.com/news/stock-market-news/nvidia-record-data-center-revenue",
+      "amp_url": "https://m.investing.com/news/stock-market-news/nvidia-record-data-center-revenue?ampMode=1",
+      "image_url": "https://i-invdn-com.investing.com/news/nvda.jpg",
+      "description": "Data center sales beat analyst estimates for the third straight quarter.",
+      "tickers": ["NVDA", "MSFT"],
+      "keywords": ["earnings", "data center", "semiconductors"],
+      "insights": [
+        {"ticker": "NVDA", "sentiment": "positive", "sentiment_reasoning": "Revenue beat estimates and guidance was raised."},
+        {"ticker": "MSFT", "sentiment": "neutral", "sentiment_reasoning": "Mentioned only as a major data center customer."}
+      ]
+    }
+  ]
+}

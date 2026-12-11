@@ -1,0 +1,93 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "NewsItemAssessment",
+  "type": "object",
+  "required": [
+    "ticker",
+    "published_at",
+    "source",
+    "headline",
+    "event_type",
+    "direction",
+    "confidence",
+    "novelty",
+    "horizon"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "ticker": {
+      "type": "string",
+      "description": "Exchange ticker the article is mainly about, upper case."
+    },
+    "published_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Article publication time, ISO 8601 with timezone. Copy it from the article; never guess."
+    },
+    "source": {
+      "type": "string",
+      "description": "Publisher, e.g. 'Reuters'."
+    },
+    "url": {
+      "type": "string"
+    },
+    "headline": {
+      "type": "string"
+    },
+    "event_type": {
+      "type": "string",
+      "enum": [
+        "earnings",
+        "guidance",
+        "analyst_rating",
+        "m_and_a",
+        "legal_regulatory",
+        "management",
+        "product",
+        "capital_return",
+        "macro",
+        "other"
+      ]
+    },
+    "direction": {
+      "type": "number",
+      "minimum": -1,
+      "maximum": 1,
+      "description": "Expected effect on the stock relative to the market: -1 clearly negative, 0 neutral/unclear, +1 clearly positive."
+    },
+    "confidence": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1,
+      "description": "How sure you are about the direction, given only the article."
+    },
+    "novelty": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1,
+      "description": "1 = genuinely new information; 0 = rehash, opinion piece or recap of known facts."
+    },
+    "horizon": {
+      "type": "string",
+      "enum": [
+        "days",
+        "weeks",
+        "months"
+      ],
+      "description": "Over what horizon the effect, if any, would play out."
+    },
+    "scheduled_event_date": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date",
+      "description": "If the article announces a FUTURE dated event for this company (earnings date, court ruling, FDA decision, shareholder vote), its date; else null."
+    },
+    "summary": {
+      "type": "string",
+      "maxLength": 300,
+      "description": "One or two neutral sentences stating the facts. No recommendations."
+    }
+  }
+}
