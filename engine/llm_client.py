@@ -223,10 +223,31 @@ def _retry_wait(r, attempt: int) -> Optional[float]:
     return wait if wait <= MAX_RETRY_WAIT else None
 
 
+# (input tokens, output tokens) of one answer, as the provider reported them; None when it didn't.
+Usage = tuple[Optional[int], Optional[int]]
+
+
+def _count(v) -> Optional[int]:
+    return v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else None
+
+
+def _usage_openai(body) -> Usage:
+    u = body.get("usage") if isinstance(body, dict) else None
+    u = u if isinstance(u, dict) else {}
+    return _count(u.get("prompt_tokens")), _count(u.get("completion_tokens"))
+
+
+def _usage_anthropic(msg) -> Usage:
+    u = getattr(msg, "usage", None)
+    return _count(getattr(u, "input_tokens", None)), _count(getattr(u, "output_tokens", None))
+
+
 def _call_openai_compatible(p: str, model: str, messages: list, system: Optional[str],
-                            max_tokens: int, deadline: Optional[float] = None) -> tuple[str, float]:
-    """Returns (text, seconds spent waiting for the rate limit). With a deadline (interactive
-    calls), retries only while the answer can still arrive in time."""
+                            max_tokens: int, deadline: Optional[float] = None
+                            ) -> tuple[str, float, Usage]:
+    """Returns (text, seconds spent waiting for the rate limit, token usage). With a deadline
+    (interactive calls), retries only while the answer can still arrive in time. Only the answer
+    that succeeded counts: refused attempts (429) use no tokens."""
     import time
     import requests
     base = (os.environ.get("LLM_BASE_URL") if p == "custom" else PRESETS[p]["base_url"]) or ""
@@ -259,13 +280,15 @@ def _call_openai_compatible(p: str, model: str, messages: list, system: Optional
             raise AIRateLimited(f"{p} API error 429: {r.text[:300]}", _asked_wait(r))
         if r.status_code != 200:
             raise RuntimeError(f"{p} API error {r.status_code}: {r.text[:300]}")
-        text = (r.json().get("choices") or [{}])[0].get("message", {}).get("content") or ""
-        return re.sub(r"<think>.*?</think>", "", text, flags=re.S).strip(), waited   # reasoning models
+        data = r.json()
+        text = (data.get("choices") or [{}])[0].get("message", {}).get("content") or ""
+        text = re.sub(r"<think>.*?</think>", "", text, flags=re.S).strip()        # reasoning models
+        return text, waited, _usage_openai(data)
     raise AIRateLimited(f"{p} API error 429: rate limit reached; wait and retry")
 
 
 def _call_anthropic(model: str, messages: list, system: Optional[str], max_tokens: int,
-                    interactive: bool) -> str:
+                    interactive: bool) -> tuple[str, Usage]:
     client = _client(interactive)
     import anthropic
     kw = {"model": model, "max_tokens": max_tokens, "messages": list(messages)}
@@ -282,19 +305,21 @@ def _call_anthropic(model: str, messages: list, system: Optional[str], max_token
         raise AIRateLimited(f"anthropic API error 429: {e}", retry) from e
     except anthropic.APIError as e:
         raise RuntimeError(f"anthropic API error: {e}") from e
-    return "".join(getattr(b, "text", "") for b in msg.content)
+    return "".join(getattr(b, "text", "") for b in msg.content), _usage_anthropic(msg)
 
 
-def _meta(p: str, model: str, waited: float, start: float) -> dict:
+def _meta(p: str, model: str, waited: float, start: float, usage: Usage = (None, None)) -> dict:
     import time
     return {"provider": p, "model": model, "tier": TIERS.get(p, "paid"),
-            "waited_seconds": round(waited, 1), "elapsed_seconds": round(time.monotonic() - start, 1)}
+            "waited_seconds": round(waited, 1), "elapsed_seconds": round(time.monotonic() - start, 1),
+            "input_tokens": usage[0], "output_tokens": usage[1]}
 
 
 def _complete(model: Optional[str], messages: list, system: Optional[str] = None,
               max_tokens: int = 4000, client=None, kind: str = "explain",
               interactive: bool = False) -> tuple[str, dict]:
-    """One completion: (text, {provider, model, tier, waited_seconds, elapsed_seconds})."""
+    """One completion: (text, {provider, model, tier, waited_seconds, elapsed_seconds,
+    input_tokens, output_tokens}). Token counts are None when the provider doesn't report them."""
     import time
     start = time.monotonic()
     if client is not None:                                     # injected client (tests): Anthropic-style
@@ -303,7 +328,8 @@ def _complete(model: Optional[str], messages: list, system: Optional[str] = None
         if system:
             kw["system"] = system
         msg = client.messages.create(**kw)
-        return "".join(getattr(b, "text", "") for b in msg.content), _meta("injected", kw["model"], 0.0, start)
+        text = "".join(getattr(b, "text", "") for b in msg.content)
+        return text, _meta("injected", kw["model"], 0.0, start, _usage_anthropic(msg))
     try:
         p = provider()
     except RuntimeError as e:
@@ -312,10 +338,11 @@ def _complete(model: Optional[str], messages: list, system: Optional[str] = None
         raise AINotConfigured(NO_AI_MESSAGE)
     model = model or _model(kind)
     if p == "anthropic":
-        return _call_anthropic(model, messages, system, max_tokens, interactive), _meta(p, model, 0.0, start)
+        text, usage = _call_anthropic(model, messages, system, max_tokens, interactive)
+        return text, _meta(p, model, 0.0, start, usage)
     deadline = start + INTERACTIVE_BUDGET if interactive else None
-    text, waited = _call_openai_compatible(p, model, messages, system, max_tokens, deadline)
-    return text, _meta(p, model, waited, start)
+    text, waited, usage = _call_openai_compatible(p, model, messages, system, max_tokens, deadline)
+    return text, _meta(p, model, waited, start, usage)
 
 
 def _call(model: Optional[str], prompt: str, system: Optional[str] = None, max_tokens: int = 4000,

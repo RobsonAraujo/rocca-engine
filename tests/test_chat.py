@@ -16,13 +16,19 @@ assert out["status"] == "ok" and out["trades"]
 
 class _Block:
     def __init__(self, text): self.text = text
+class _Usage:
+    def __init__(self, i, o): self.input_tokens, self.output_tokens = i, o
 class _Msg:
-    def __init__(self, text): self.content = [_Block(text)]
+    def __init__(self, text, usage=None):
+        self.content = [_Block(text)]
+        if usage:
+            self.usage = _Usage(*usage)
 class FakeClient:
-    def __init__(self, reply): self.reply, self.calls, self.messages = reply, [], self
+    def __init__(self, reply, usage=None):
+        self.reply, self.usage, self.calls, self.messages = reply, usage, [], self
     def create(self, **kw):
         self.calls.append(kw)
-        return _Msg(self.reply)
+        return _Msg(self.reply, self.usage)
 
 
 # 1. answer + charts; the SHOW line is removed from the text; unknown charts dropped
@@ -33,7 +39,16 @@ res = lc.chat_about_portfolio(out, [{"role": "user", "content": "How risky is my
 assert res["answer"].startswith("Your portfolio swings") and "SHOW" not in res["answer"], res
 assert res["show"] == ["risk", "risk_sources"], res["show"]
 assert res["checks"] == {"forbidden_phrases": [], "unknown_tickers_mentioned": [], "word_count": 13}, res["checks"]
-assert set(res["ai"]) == {"provider", "model", "tier", "waited_seconds", "elapsed_seconds"}
+assert set(res["ai"]) == {"provider", "model", "tier", "waited_seconds", "elapsed_seconds",
+                          "input_tokens", "output_tokens"}
+# a client that doesn't report usage: no token counts, rather than a guess
+assert res["ai"]["input_tokens"] is None and res["ai"]["output_tokens"] is None
+# an Anthropic-style client reports them on the message
+res = lc.chat_about_portfolio(out, [{"role": "user", "content": "q"}],
+                              client=FakeClient("NVDA carries most of the risk.\nSHOW: risk", (1834, 212)))
+assert (res["ai"]["input_tokens"], res["ai"]["output_tokens"]) == (1834, 212), res["ai"]
+for bad in (-1, True, "12", 1.5):         # only non-negative integers count
+    assert lc._count(bad) is None
 
 # 2. what the AI receives: the data in the system prompt, conversation as turns, no client name
 call = fake.calls[-1]
@@ -126,6 +141,14 @@ try:
     assert res["show"] == ["risk_sources"] and res["ai"]["tier"] == "free" and res["ai"]["waited_seconds"] == 7.5
     assert slept == [7.5] and all(c["timeout"] <= lc.INTERACTIVE_TIMEOUT for c in sent[-2:])
     assert sent[-1]["json"]["messages"][0]["role"] == "system"
+    assert res["ai"]["input_tokens"] is None, "no usage in the answer: no counts"
+    # token usage: read from the answer that succeeded; the refused attempt used none
+    ok_usage = _Resp(200, {"choices": [{"message": {"content": "Mostly NVDA.\nSHOW: risk"}}],
+                           "usage": {"prompt_tokens": 2051, "completion_tokens": 187, "total_tokens": 2238}})
+    _requests.post = _seq(_Resp(429, {"error": {"message": "Please try again in 1s."}}), ok_usage)
+    res = lc.chat_about_portfolio(out, [{"role": "user", "content": "Where is my risk?"}])
+    assert (res["ai"]["input_tokens"], res["ai"]["output_tokens"]) == (2051, 187), res["ai"]
+    sent.clear(); slept.clear()
     # a daily limit: no waiting, a typed error with the provider's wait
     sent.clear(); slept.clear()
     _requests.post = _seq(_Resp(429, {"error": {"message": "Rate limit reached on requests per day. "

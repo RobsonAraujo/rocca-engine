@@ -97,13 +97,15 @@ try:
 
         # 5. chat: computes the recommendation, the AI answers, charts come from the numbers
         replies[:] = [_Resp(200, {"choices": [{"message": {"content":
-            "Your portfolio swings about **30%** a year; NVDA drives most of it.\nSHOW: risk, risk_sources"}}]})]
+            "Your portfolio swings about **30%** a year; NVDA drives most of it.\nSHOW: risk, risk_sources"}}],
+            "usage": {"prompt_tokens": 2051, "completion_tokens": 187}})]
         r = client.post("/chat", json={"messages": ASK, "positions": POS, "balances": BAL,
                                        "preferences": PREFS, "portfolio_label": "All accounts"})
         assert r.status_code == 200, r.text
         body = r.json()
         assert body["answer"].startswith("Your portfolio swings") and body["show"] == ["risk", "risk_sources"]
         assert body["ai"]["tier"] == "free" and body["recommendation"]["status"] == "ok"
+        assert (body["ai"]["input_tokens"], body["ai"]["output_tokens"]) == (2051, 187), body["ai"]
         assert body["recommendation"]["trades"] and not body["checks"]["forbidden_phrases"]
 
         # 6. chat: the AI's errors carry a code the app can explain

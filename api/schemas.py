@@ -169,6 +169,11 @@ class AIMeta(BaseModel):
         ..., description="Free tiers are rate limited: an answer can wait up to a minute.")
     waited_seconds: float = Field(..., description="Time spent waiting for the provider's rate limit.")
     elapsed_seconds: float
+    input_tokens: Optional[int] = Field(
+        None, description="Tokens sent to the model for this answer, as the provider reported them. "
+                          "Null when the provider doesn't report usage.")
+    output_tokens: Optional[int] = Field(
+        None, description="Tokens the model wrote for this answer. Null when not reported.")
 
 
 class ExplanationChecks(BaseModel):

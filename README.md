@@ -95,7 +95,10 @@ client a message chosen from `code`. Validation errors never echo the request ba
 
 **AI timing.** Answers the app waits for (`/chat`, `/explanations`, `explain`) take at most about
 75 s: at most 2 attempts of 30 s, including the wait a free tier's rate limit asks for. Responses
-carry `ai: {provider, model, tier, waited_seconds, elapsed_seconds}` so the app can say why it took long.
+carry `ai: {provider, model, tier, waited_seconds, elapsed_seconds, input_tokens, output_tokens}` so
+the app can say why it took long, and count each user's tokens per provider and model. The token
+counts are what the provider reported for the answer that succeeded (refused attempts use none),
+or `null` when it doesn't report usage.
 
 ### Security
 

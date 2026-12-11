@@ -10,6 +10,9 @@ from engine import llm_client as lc
 from engine import portfolio_model as pm
 from engine.rocca_api import recommend_for_client
 
+# Importing the app loads the developer's .env, which may set an API key: these checks run
+# without one (auth is covered in test_http_chat).
+os.environ.pop("ROCCA_ENGINE_API_KEY", None)
 client = TestClient(app)
 POS = json.load(open("samples/snaptrade_positions.json"))
 BAL = json.load(open("samples/snaptrade_balances.json"))
