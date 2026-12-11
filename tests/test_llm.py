@@ -82,7 +82,7 @@ try:
     assert len(sent) == 2, "retried once after 429"
     assert url == "https://api.groq.com/openai/v1/chat/completions"
     assert headers["Authorization"] == "Bearer test-key"
-    assert body["model"] == "llama-3.3-70b-versatile" and body["messages"][0]["role"] == "system"
+    assert body["model"] == "openai/gpt-oss-120b" and body["messages"][0]["role"] == "system"
     assert "<think>" not in res["text"] and res["checks"]["has_disclaimer"]
     os.environ["LLM_MODEL"] = "some-other-model"
     lc.explain_recommendation(out); assert sent[-1][2]["model"] == "some-other-model"

@@ -11,7 +11,7 @@ Which AI is used (set in .env; the first match wins unless ROCCA_LLM_PROVIDER is
 
   provider     key variable         free?                      default model
   anthropic    ANTHROPIC_API_KEY    paid                       claude-sonnet-5-5 / claude-haiku-5-5
-  groq         GROQ_API_KEY         free tier, no card         llama-3.3-70b-versatile
+  groq         GROQ_API_KEY         free tier, no card         openai/gpt-oss-120b
   openrouter   OPENROUTER_API_KEY   free models (":free")      openrouter/free (picks a free model)
   ollama       (none)               free, runs on your machine llama3.1   (data never leaves it)
   custom       LLM_API_KEY          any OpenAI-compatible API  LLM_MODEL, with LLM_BASE_URL
@@ -39,7 +39,7 @@ EXPLAIN_MODEL = os.environ.get("ROCCA_EXPLAIN_MODEL", "claude-sonnet-5-5")
 PRESETS = {
     "anthropic": {"key_env": "ANTHROPIC_API_KEY"},
     "groq": {"base_url": "https://api.groq.com/openai/v1", "key_env": "GROQ_API_KEY",
-             "model": "llama-3.3-70b-versatile"},
+             "model": "openai/gpt-oss-120b"},
     "openrouter": {"base_url": "https://openrouter.ai/api/v1", "key_env": "OPENROUTER_API_KEY",
                    "model": "openrouter/free"},
     "ollama": {"base_url": "http://localhost:11434/v1", "key_env": None, "model": "llama3.1"},

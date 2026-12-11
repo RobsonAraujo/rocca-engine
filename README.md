@@ -218,7 +218,7 @@ The AI provider is chosen by whichever key is in `.env` (`engine/llm_client.py`)
 
 | Provider | `.env` | Cost | Default model |
 |---|---|---|---|
-| Groq | `GROQ_API_KEY` | free tier, no card, rate-limited | `llama-3.3-70b-versatile` |
+| Groq | `GROQ_API_KEY` | free tier, no card, rate-limited | `openai/gpt-oss-120b` |
 | OpenRouter | `OPENROUTER_API_KEY` | free `:free` models, about 50 requests/day | `openrouter/free` (picks a free model) |
 | Ollama | `ROCCA_LLM_PROVIDER=ollama` | free, runs locally | `llama3.1` |
 | Anthropic | `ANTHROPIC_API_KEY` | paid | `claude-sonnet-5-5` |
