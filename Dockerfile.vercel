@@ -14,7 +14,12 @@ COPY api ./api
 COPY engine ./engine
 COPY samples ./samples
 
-RUN useradd --create-home rocca && mkdir -p /app/data && chown rocca /app/data
+# Seed prices into the image: Vercel containers have no persistent volume, so
+# cold starts would otherwise 409 prices_missing until a refresh that does not survive.
+RUN useradd --create-home rocca \
+    && mkdir -p /app/data \
+    && cp /app/samples/prices.csv /app/data/prices.csv \
+    && chown -R rocca /app/data
 USER rocca
 
 EXPOSE 80
