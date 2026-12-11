@@ -82,6 +82,20 @@ class RecommendationRequest(BaseModel):
                           "Default: VTI, VXUS, BND, GLD.")
 
 
+class CheckupRequest(BaseModel):
+    """Same account input as POST /recommendations, without the AI options: no AI is called."""
+    model_config = ConfigDict(extra="forbid")
+    positions: Union[list[dict[str, Any]], dict[str, Any]] = Field(
+        ..., description="As in POST /recommendations.")
+    balances: Optional[list[dict[str, Any]]] = Field(None, description="As in POST /recommendations.")
+    preferences: Optional[Preferences] = Field(None, description="As in POST /recommendations.")
+    news: Optional[Union[dict[str, Any], list[dict[str, Any]]]] = Field(
+        None, description="As in POST /recommendations.")
+    prices: Optional[dict[str, dict[str, Optional[float]]]] = Field(
+        None, description="As in POST /recommendations.")
+    candidates: Optional[list[str]] = Field(None, description="As in POST /recommendations.")
+
+
 class ExplanationRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     recommendation: dict[str, Any] = Field(
@@ -205,6 +219,35 @@ class RecommendationOut(BaseModel):
     ai: Optional[AIMeta] = Field(None, description="Only with explain=true.")
 
 
+class CheckupInsight(BaseModel):
+    code: Literal["risk_above_plan", "risk_below_plan", "risk_on_plan", "concentrated",
+                  "few_holdings", "high_cash", "on_plan"] = Field(
+        ..., description="Map it to the text the client sees. New codes may be added: ignore unknown ones.")
+    severity: Literal["attention", "info", "ok"]
+    params: dict[str, Any] = Field(
+        default_factory=dict,
+        description="Numbers for the text (fractions). risk_*: current_vol, plan_vol. "
+                    "concentrated: ticker, weight, risk_share, cap, cap_is_yours. "
+                    "few_holdings: effective_n, plan_effective_n. high_cash: cash_weight, plan_cash_weight.")
+
+
+class NextMove(Trade):
+    reason_codes: list[str] = Field(default_factory=list, description="The asset's reason codes.")
+    trade_count: int = Field(..., description="How many trades the recommendation proposes in all.")
+    moved_usd: float = Field(..., description="Sum of every proposed trade's amount.")
+
+
+class CheckupOut(BaseModel):
+    status: str = Field(..., description='"ok", or why no check-up was possible (as in POST /recommendations).')
+    level: Optional[Literal["on_track", "worth_a_look", "needs_attention"]] = Field(
+        None, description="Null when status is not ok.")
+    insights: list[CheckupInsight] = Field(
+        default_factory=list, description="Most important first. Compared with the plan: the portfolio "
+                                          "after the proposed trades.")
+    next_move: Optional[NextMove] = Field(None, description="The largest proposed trade. Null when none.")
+    recommendation: dict[str, Any] = Field(..., description="As returned by POST /recommendations.")
+
+
 class ExplanationOut(BaseModel):
     text: str
     checks: ExplanationChecks
@@ -283,6 +326,19 @@ RECOMMENDATION_EXAMPLES = {
         "description": "Needs an AI key in .env. Sends the holdings to the AI provider: test data only on free tiers.",
         "value": {"positions": _POS, "balances": _BAL, "preferences": _sample("preferences.json"),
                   "explain": True, "client_name": "Alex"},
+    },
+}
+
+CHECKUP_EXAMPLES = {
+    "model_picks_mix": {
+        "summary": "Sample account, moderate profile",
+        "description": "The account in samples/, no targets: compared with the mix the model picks.",
+        "value": {"positions": _POS, "balances": _BAL, "preferences": {"risk_profile": "moderate"}},
+    },
+    "targets": {
+        "summary": "Sample account, client targets",
+        "description": "Targets S&P 500 60%, NVDA 20%, BND 15%: compared with them.",
+        "value": {"positions": _POS, "balances": _BAL, "preferences": _sample("preferences.json")},
     },
 }
 

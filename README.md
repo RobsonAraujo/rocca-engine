@@ -52,6 +52,7 @@ python3 -m api                  # options: --port 8080, --no-reload
 |---|---|---|
 | GET | `/health` | Status, AI in use and its tier (`free`, `paid`, `local`, `none`), whether the Massive key is set, price file summary (never key values) |
 | POST | `/recommendations` | **Proposed trades for one account** (`recommend_for_client()`) |
+| POST | `/checkup` | **Check-up of one account**: a level, insights and the next move, with the full recommendation. No AI (`engine/checkup.py`) |
 | POST | `/explanations` | AI text for a recommendation already computed (write it again without recomputing) |
 | POST | `/chat` | **Answers the client's question** about the account sent: computes the recommendation, then the AI answers from it and names the charts to draw (`show`) |
 | GET | `/prices` | What the server's price file holds |
@@ -65,6 +66,9 @@ Typical flow:
    background (`coverage.fetching`): ask again in a few minutes to include them.
 4. Show `client_explanation` only when `client_explanation_checks` pass (see [Output](#output)).
 5. `POST /chat` with the conversation so far and the same account data, for the client's questions.
+
+For a home screen, `POST /checkup` takes the same body as step 3 (without the AI options) and
+returns a short check-up with that recommendation inside: one call for both.
 
 ```bash
 curl -s http://127.0.0.1:8000/recommendations -H 'Content-Type: application/json' -d '{
@@ -189,6 +193,32 @@ sentiment labels are used; `score_news_with_llm: true` has the AI score each art
 | `client_explanation_checks` | Automatic checks on that text |
 | `ai` | Which AI wrote the text, its tier and how long it waited (only with `explain`) |
 
+### Check-up
+
+`POST /checkup` returns `{status, level, insights, next_move, recommendation}`. Each insight
+compares the account **now** with the account **after the proposed trades** (the client's plan as
+the engine resolved it), so an account with nothing to trade is never flagged, and a plan the
+limits can't reach isn't held against the client.
+
+| Field | Meaning |
+|---|---|
+| `level` | `on_track` (no trades), `worth_a_look`, or `needs_attention` (two or more `attention` insights). Null when `status` isn't `"ok"` |
+| `insights` | `{code, severity, params}`, most important first. Codes and fractions only: the app writes the words |
+| `next_move` | The largest proposed trade with its `reason_codes`, `trade_count` (all trades) and `moved_usd` (their sum). Null when none |
+| `recommendation` | Exactly what `POST /recommendations` returns |
+
+| Code | Severity | When | `params` |
+|---|---|---|---|
+| `risk_above_plan` | attention | Volatility now is over 1.25× the plan's | `current_vol`, `plan_vol` |
+| `risk_below_plan` | info | Under 0.6× the plan's | same |
+| `risk_on_plan` | ok | In between | same |
+| `concentrated` | attention | The holding furthest above its size cap (broad funds excluded; a holding outside the client's targets is judged by the default 25% cap) | `ticker`, `weight`, `risk_share`, `cap`, `cap_is_yours` |
+| `few_holdings` | info | Effective number of positions under 3, and the plan spreads the money at least 0.5 more | `effective_n`, `plan_effective_n` |
+| `high_cash` | info | Cash more than 5 points above the plan's | `cash_weight`, `plan_cash_weight` |
+| `on_plan` | ok | No trades proposed | none |
+
+The thresholds are constants at the top of `engine/checkup.py`.
+
 ### Chat
 
 `POST /chat` takes `messages` (the conversation, oldest first, ending with the client's question;
@@ -300,6 +330,7 @@ also follow instructions less reliably, which is why `client_explanation_checks`
 | `api/` | HTTP API (FastAPI): `main.py` endpoints, `schemas.py` request/response models and Swagger examples, `prices.py` price file |
 | `engine/rocca_api.py` | **Entry point** of the engine: `recommend_for_client()` |
 | `engine/portfolio_model.py` | The model: risk estimate, risk-level calibration, optimiser, trades, reason codes |
+| `engine/checkup.py` | The check-up read off a recommendation (`checkup_from()`) |
 | `engine/snaptrade_adapter.py` | SnapTrade positions/balances to holdings, cash, prices |
 | `engine/news_ingest.py`, `engine/news_signal.py` | Massive news to per-ticker scores (AI or vendor sentiment) |
 | `engine/llm_client.py` | The two AI calls and the explanation prompt |

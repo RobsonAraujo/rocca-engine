@@ -32,6 +32,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException  # noqa
 from api import prices as price_store                                    # noqa: E402
 from api import schemas as s                                             # noqa: E402
 from engine import llm_client as lc                                      # noqa: E402
+from engine.checkup import checkup_from                                  # noqa: E402
 from engine.rocca_api import recommend_for_client                        # noqa: E402
 
 log = logging.getLogger("rocca.api")
@@ -56,6 +57,9 @@ Typical flow:
 3. Show `client_explanation` only when `client_explanation_checks` pass
    (`POST /explanations` writes the text again without recomputing).
 4. `POST /chat` for the client's questions; it computes the recommendation itself.
+
+`POST /checkup` takes the same account input and returns a short check-up (a level, insights
+as codes and numbers, the next move) with the full recommendation. It never calls the AI.
 
 Not investment, tax or legal advice. Proposals must be reviewed and approved by the client.
 """
@@ -223,6 +227,22 @@ def recommendations(
                        explain_style=req.explain_style)
     _start_price_fill(out, background, inline_prices=bool(req.prices))
     return out
+
+
+@api.post("/checkup", response_model=s.CheckupOut, tags=["recommendations"],
+          summary="Check-up of one account: level, insights and the next move",
+          responses={401: _ERR_401, 409: _ERR_409, 422: _ERR_422})
+def checkup(req: Annotated[s.CheckupRequest, Body(openapi_examples=s.CHECKUP_EXAMPLES)],
+            background: BackgroundTasks):
+    """Computes the recommendation (as POST /recommendations, without the AI), then reads a
+    check-up off it with `engine.checkup.checkup_from()`: insights compare the account now with
+    the account after the proposed trades. Codes and numbers only: the app writes the text.
+    Nothing is sent to an AI provider."""
+    prices = _prices_for(req.prices)
+    out = _engine_call(recommend_for_client, req.positions, req.balances, _prefs(req.preferences), prices,
+                       news=req.news, candidates=req.candidates)
+    _start_price_fill(out, background, inline_prices=bool(req.prices))
+    return checkup_from(out)
 
 
 @api.post("/explanations", response_model=s.ExplanationOut, tags=["ai"],

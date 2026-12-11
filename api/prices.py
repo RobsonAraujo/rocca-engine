@@ -29,6 +29,8 @@ log = logging.getLogger("rocca.prices")
 _pending: set[str] = set()
 _pending_lock = threading.Lock()
 _worker_active = False
+# Tickers Massive has no prices for (e.g. mutual funds): not "fetching" again until a restart.
+_no_data: set[str] = set()
 _TICKER = re.compile(r"^[A-Z][A-Z0-9.\-]{0,9}$")
 
 
@@ -116,9 +118,10 @@ def queue_fill(tickers: list[str]) -> tuple[list[str], bool]:
     if not os.environ.get("MASSIVE_API_KEY"):
         return [], False
     wanted = [t for t in dict.fromkeys(t.strip().upper() for t in tickers) if _TICKER.match(t)]
-    if not wanted:
-        return [], False
     with _pending_lock:
+        wanted = [t for t in wanted if t not in _no_data]
+        if not wanted:
+            return [], False
         _pending.update(wanted)
         start = not _worker_active
         _worker_active = True
@@ -138,6 +141,8 @@ def drain() -> None:
                 return
         try:
             res = refresh(batch, years=3, fresh=False)
+            with _pending_lock:
+                _no_data.update(res["no_data"])
             if not res["complete"]:
                 log.warning("Background price fill incomplete: failed=%s no_data=%s",
                             res["failed"], res["no_data"])
