@@ -6,8 +6,8 @@ Download REAL daily prices from Massive (formerly Polygon) and build the
 dividend-adjusted (total-return) price file the model needs.
 
     export MASSIVE_API_KEY=...            # never hard-code or commit the key
-    python market_data.py --tickers AAPL,MSFT,NVDA,VOO,BND --start 2005-01-01 --out prices.csv
-    python market_data.py --universe default --start 2005-01-01 --out prices.csv
+    python -m engine.market_data --tickers AAPL,MSFT,NVDA,VOO,BND --start 2005-01-01 --out prices.csv
+    python -m engine.market_data --universe default --start 2005-01-01 --out prices.csv
 
 Why the dividend step matters
 -----------------------------
@@ -162,7 +162,7 @@ def main(argv=None) -> int:
         return 2
     aliases = {}
     if a.universe == "sp500-pit":
-        import universe as uv
+        from . import universe as uv
         if not os.path.exists(a.membership):
             os.makedirs(os.path.dirname(a.membership) or ".", exist_ok=True)
             uv.Membership.load().save(a.membership)

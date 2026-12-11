@@ -1,6 +1,6 @@
 """Cash cap (max_cash) in model mode."""
 import json
-import portfolio_model as pm
+from engine import portfolio_model as pm
 
 TK = ["AAPL", "TSLA", "NVDA", "VTI", "VXUS", "BND", "GLD"]
 prices = pm._synthetic_prices(TK)

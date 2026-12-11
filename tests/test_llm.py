@@ -9,9 +9,9 @@ import json
 import os
 import sys
 
-import llm_client as lc
-import news_ingest as ni
-import portfolio_model as pm
+from engine import llm_client as lc
+from engine import news_ingest as ni
+from engine import portfolio_model as pm
 
 TK = ["AAPL", "TSLA", "NVDA", "VOO", "BND", "VTI", "MSFT"]
 prices = pm._synthetic_prices(TK)

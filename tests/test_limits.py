@@ -1,6 +1,6 @@
 """User-defined position limits."""
 import json, subprocess, sys, tempfile
-import portfolio_model as pm
+from engine import portfolio_model as pm
 
 TK = ["AAPL", "TSLA", "NVDA", "VTI", "VXUS", "BND", "GLD"]
 prices = pm._synthetic_prices(TK)
@@ -52,7 +52,7 @@ with tempfile.TemporaryDirectory() as d:
     prices.to_csv(f"{d}/p.csv")
     json.dump({"holdings": H, "cash": CASH, "limits": {"max_weight": 0.15, "per_ticker": {"TSLA": 0.0}}},
               open(f"{d}/port.json", "w"))
-    r = subprocess.run([sys.executable, "run_recommendation.py", "--portfolio", f"{d}/port.json",
+    r = subprocess.run([sys.executable, "-m", "scripts.run_recommendation", "--portfolio", f"{d}/port.json",
                         "--prices", f"{d}/p.csv"], capture_output=True, text=True, check=True)
     o = json.loads(r.stdout)
     assert o["position_limits"]["AAPL"] == {"max_weight": 0.15, "source": "user_global_limit"}

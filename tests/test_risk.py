@@ -1,6 +1,6 @@
 """Hybrid risk model: EWMA vols + long-window correlations shrunk toward the average correlation."""
 import numpy as np
-import portfolio_model as pm
+from engine import portfolio_model as pm
 
 rng = np.random.default_rng(0)
 N, T = 12, 900

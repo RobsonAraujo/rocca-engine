@@ -4,7 +4,7 @@ run_recommendation.py
 
 Command-line entry point for the LLM / your backend.
 
-    python run_recommendation.py \
+    python -m scripts.run_recommendation \
         --portfolio portfolio.json \
         --prices prices.csv \
         [--news scored_news.json] \
@@ -35,7 +35,7 @@ portfolio.json : {"holdings": {"AAPL": 20, "TSLA": 25}, "cash": 1500,
 prices.csv     : first column = date, one column per ticker, adjusted closes
 --news         : your news JSON. Massive/Polygon files with "insights" work as-is
                  (provider sentiment, coarse). For LLM scoring, first run
-                 `python news_ingest.py prompt <file> --tickers ...`, have the LLM
+                 `python -m engine.news_ingest prompt <file> --tickers ...`, have the LLM
                  score it, and pass the LLM's JSON array here instead.
 """
 
@@ -47,10 +47,10 @@ import sys
 
 import pandas as pd
 
-import news_ingest as ni
-import snaptrade_adapter as st
-import news_signal as ns
-import portfolio_model as pm
+from engine import news_ingest as ni
+from engine import snaptrade_adapter as st
+from engine import news_signal as ns
+from engine import portfolio_model as pm
 
 
 def main(argv=None) -> int:
@@ -85,7 +85,7 @@ def main(argv=None) -> int:
     household_accounts = None
     if a.accounts:
         try:
-            import household as hh
+            from engine import household as hh
         except ImportError:
             p.error("--accounts (several accounts, tax-aware) is not part of this package")
         household_accounts, account_warnings = hh.accounts_from_snaptrade(json.load(open(a.accounts)))
@@ -131,7 +131,7 @@ def main(argv=None) -> int:
         fm = json.loads(a.field_map) if a.field_map else None
         arts = ni.load_articles(a.news, fm)
         if a.llm_score and not ni.is_prescored(arts):
-            import llm_client as lc
+            from engine import llm_client as lc
             sig = ni.news_signal_from_file(a.news, tickers, as_of, score_fn=lc.make_score_fn(), field_map=fm)
         elif ni.is_prescored(arts) or (any(x.get("insights") for x in arts) and not a.require_llm):
             sig = ni.news_signal_from_file(a.news, tickers, as_of, field_map=fm)
@@ -142,7 +142,7 @@ def main(argv=None) -> int:
                 if not raw or not all("direction" in r for r in raw):
                     raise ValueError
             except Exception:  # noqa: BLE001
-                print("ERROR: news file is not scored. Run `python news_ingest.py prompt "
+                print("ERROR: news file is not scored. Run `python -m engine.news_ingest prompt "
                       f"{a.news} --tickers {','.join(tickers)}`, let the LLM score it, and pass "
                       "the resulting JSON array with --news.", file=sys.stderr)
                 return 2
@@ -160,7 +160,7 @@ def main(argv=None) -> int:
                            current_prices=current_prices)
     out["warnings"] = account_warnings + out.get("warnings", [])
     if a.explain:
-        import llm_client as lc
+        from engine import llm_client as lc
         out.pop("config", None)
         res = lc.explain_recommendation(out)
         out["client_explanation"] = res["text"]

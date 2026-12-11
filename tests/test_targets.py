@@ -1,8 +1,8 @@
 """SnapTrade input + client target allocations."""
 import json, subprocess, sys, tempfile
 import numpy as np
-import portfolio_model as pm
-import snaptrade_adapter as st
+from engine import portfolio_model as pm
+from engine import snaptrade_adapter as st
 
 # ---- adapter ---------------------------------------------------------------
 snap = st.from_snaptrade("samples/snaptrade_positions.json", "samples/snaptrade_balances.json")
@@ -85,7 +85,7 @@ for bad in [{"NVDA": 0.7, "VOO": 0.5}, {"NVDA": 20}]:
 # ---- CLI end to end with SnapTrade files + preferences --------------------------
 with tempfile.TemporaryDirectory() as d:
     prices.to_csv(f"{d}/p.csv")
-    r = subprocess.run([sys.executable, "run_recommendation.py",
+    r = subprocess.run([sys.executable, "-m", "scripts.run_recommendation",
                         "--snaptrade-positions", "samples/snaptrade_positions.json",
                         "--snaptrade-balances", "samples/snaptrade_balances.json",
                         "--preferences", "samples/preferences.json", "--prices", f"{d}/p.csv",

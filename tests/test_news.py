@@ -6,8 +6,8 @@ import tempfile
 import numpy as np
 import pandas as pd
 
-import portfolio_model as pm
-import news_signal as ns
+from engine import portfolio_model as pm
+from engine import news_signal as ns
 
 AS_OF = "2026-11-27T21:00:00+00:00"
 TICKERS = ["AAPL", "TSLA", "NVDA", "VTI", "VXUS", "BND", "GLD"]

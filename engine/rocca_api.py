@@ -1,7 +1,7 @@
 """
 rocca_api.py: the one function to call from the app back end.
 
-    from rocca_api import recommend_for_client
+    from engine.rocca_api import recommend_for_client
 
     result = recommend_for_client(
         positions=snaptrade_positions,      # SnapTrade GET /accounts/{id}/positions (list) or a file path
@@ -28,10 +28,10 @@ from typing import Optional, Union
 
 import pandas as pd
 
-import news_ingest as ni
-import news_signal as ns
-import portfolio_model as pm
-import snaptrade_adapter as st
+from . import news_ingest as ni
+from . import news_signal as ns
+from . import portfolio_model as pm
+from . import snaptrade_adapter as st
 
 DEFAULT_CANDIDATES = ["VTI", "VXUS", "BND", "GLD"]     # used only when the client sets no targets
 
@@ -81,7 +81,7 @@ def recommend_for_client(positions, balances, preferences: Optional[dict],
         as_of = px.index[-1] + pd.Timedelta(hours=21)        # after that day's close (UTC)
         tickers = list(dict.fromkeys(list(snap.holdings) + cfg.candidates + list(cfg.target_weights)))
         if score_news_with_llm:
-            import llm_client as lc
+            from . import llm_client as lc
             sig = ni.news_signal_from_file(news, tickers, as_of, score_fn=lc.make_score_fn())
         else:
             sig = ni.news_signal_from_file(news, tickers, as_of)   # pre-scored or vendor sentiment
@@ -90,7 +90,7 @@ def recommend_for_client(positions, balances, preferences: Optional[dict],
     out.pop("config", None)
     out["warnings"] = snap.warnings + out.get("warnings", [])
     if explain:
-        import llm_client as lc
+        from . import llm_client as lc
         res = lc.explain_recommendation(out, client_name=client_name)
         out["client_explanation"] = res["text"]
         out["client_explanation_checks"] = res["checks"]

@@ -1,8 +1,10 @@
 """
 quickstart.py: see the whole engine work in under a minute.
 
-    python quickstart.py            # uses keys from .env if present
-    python quickstart.py --no-ai    # skip the AI explanation even if a key is set
+    python -m scripts.quickstart            # uses keys from .env if present
+    python -m scripts.quickstart --no-ai    # skip the AI explanation even if a key is set
+
+Run it from the repo root (the folder with README.md).
 
 What it does
 1. Loads keys from .env (never prints them).
@@ -22,24 +24,9 @@ import os
 import sys
 import time
 
+from engine.env import load_dotenv
+
 SAMPLE_TICKERS = ["AAPL", "NVDA", "TSLA", "VOO", "VTI", "VXUS", "BND", "GLD"]
-
-
-def load_dotenv(path: str = ".env") -> list[str]:
-    """Minimal .env loader: KEY=VALUE lines; existing environment variables win. Returns key NAMES."""
-    loaded = []
-    if not os.path.exists(path):
-        return loaded
-    for line in open(path):
-        line = line.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        k, v = line.split("=", 1)
-        k, v = k.strip(), v.strip().strip('"').strip("'")
-        if v and k not in os.environ:
-            os.environ[k] = v
-            loaded.append(k)
-    return loaded
 
 
 def get_prices():
@@ -52,7 +39,7 @@ def get_prices():
         print(f"  data/prices.csv lacks {missing}; trying other sources")
     if os.environ.get("MASSIVE_API_KEY"):
         print("  downloading 3 years of prices from Massive ...")
-        import market_data as md
+        from engine import market_data as md
         start = (pd.Timestamp.today() - pd.Timedelta(days=3 * 365)).strftime("%Y-%m-%d")
         try:
             rc = md.main(["--tickers", ",".join(SAMPLE_TICKERS), "--start", start, "--out", "data/prices.csv",
@@ -75,7 +62,7 @@ def get_prices():
                 os.remove(f)                             # don't leave a broken prices file behind
         shutil.rmtree("data/cache", ignore_errors=True)
         print("  Falling back to DEMO prices.")
-    import portfolio_model as pm
+    from engine import portfolio_model as pm
     return pm._synthetic_prices(SAMPLE_TICKERS, n_days=600), "DEMO (synthetic, NOT real market data)"
 
 
@@ -87,7 +74,7 @@ def main(argv=None) -> int:
 
     print("1. Keys")
     names = load_dotenv()
-    import llm_client as lc
+    from engine import llm_client as lc
     print(f"  MASSIVE_API_KEY: {'set' if os.environ.get('MASSIVE_API_KEY') else 'not set'}"
           + (" (from .env)" if "MASSIVE_API_KEY" in names else ""))
     print(f"  AI for the explanation: {lc.describe_provider()}")
@@ -101,7 +88,7 @@ def main(argv=None) -> int:
     print(f"  source: {source}; {prices.shape[0]} days, last {prices.index[-1].date()}")
 
     print("3. Recommendation for the sample account (samples/)")
-    from rocca_api import recommend_for_client
+    from engine.rocca_api import recommend_for_client
     use_ai = lc.llm_configured() and not a.no_ai
     prefs = json.load(open("samples/preferences.json"))
     t0 = time.time()

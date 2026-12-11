@@ -10,7 +10,7 @@ does everything around it.
 
 Python use
 ----------
-    from news_ingest import news_signal_from_file
+    from engine.news_ingest import news_signal_from_file
     sig = news_signal_from_file("news.json", tickers, as_of, score_fn=my_llm_call)
     out = recommend(holdings, cash, prices, cfg, news=sig)
 
@@ -19,9 +19,9 @@ returns its text reply (a JSON array).
 
 Agent / CLI use (the LLM runs the scripts itself)
 -------------------------------------------------
-    1) python news_ingest.py prompt news.json --tickers AAPL,TSLA,NVDA > to_score.txt
+    1) python -m engine.news_ingest prompt news.json --tickers AAPL,TSLA,NVDA > to_score.txt
     2) LLM reads to_score.txt and writes its JSON array to scored.json
-    3) python run_recommendation.py ... --news scored.json
+    3) python -m scripts.run_recommendation ... --news scored.json
 
 If your file ALREADY contains direction/confidence/novelty fields, no LLM step
 is needed: news_signal_from_file() uses them directly.
@@ -39,7 +39,7 @@ import re
 import sys
 from typing import Callable, Optional
 
-import news_signal as ns
+from . import news_signal as ns
 
 CANDIDATE_FIELDS = {
     "headline": ["headline", "title", "name"],
@@ -275,7 +275,7 @@ def news_signal_from_file(source, tickers: list[str], as_of,
     else:
         if score_fn is None:
             raise ValueError("Articles are not scored. Pass score_fn (your LLM call), or run "
-                             "`python news_ingest.py prompt` and feed the LLM's JSON back in.")
+                             "`python -m engine.news_ingest prompt` and feed the LLM's JSON back in.")
         # only send articles that mention a ticker we care about, or have no ticker tags
         relevant = [a for a in articles if not a["tickers"] or universe & set(a["tickers"])]
         raw = []

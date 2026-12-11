@@ -1,8 +1,8 @@
 """Risk profiles defined by target volatility."""
 import json
 import numpy as np
-import portfolio_model as pm
-import news_signal as ns
+from engine import portfolio_model as pm
+from engine import news_signal as ns
 
 TK = ["AAPL", "TSLA", "NVDA", "VTI", "VXUS", "BND", "GLD"]
 prices = pm._synthetic_prices(TK, n_days=900, seed=4)

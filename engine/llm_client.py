@@ -21,8 +21,8 @@ Free tiers are rate-limited and may use your prompts to improve their models: fi
 with sample data; for real client data use a paid tier or a local model (ollama).
 
 CLI:
-    python llm_client.py explain recommendation.json      # prints the client text
-    python llm_client.py which                            # which AI would be used
+    python -m engine.llm_client explain recommendation.json      # prints the client text
+    python -m engine.llm_client which                            # which AI would be used
 """
 
 from __future__ import annotations
@@ -253,7 +253,7 @@ def _main(argv=None) -> int:
         print(describe_provider() if llm_configured() else NO_AI_MESSAGE)
         return 0
     if len(argv) != 2 or argv[0] != "explain":
-        print("usage: python llm_client.py explain recommendation.json | python llm_client.py which",
+        print("usage: python -m engine.llm_client explain recommendation.json | python -m engine.llm_client which",
               file=sys.stderr)
         return 2
     out = json.load(open(argv[1]))

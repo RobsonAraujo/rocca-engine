@@ -2,8 +2,8 @@
 import json
 import os
 
-import portfolio_model as pm
-from rocca_api import recommend_for_client
+from engine import portfolio_model as pm
+from engine.rocca_api import recommend_for_client
 
 TK = ["AAPL", "TSLA", "NVDA", "VOO", "BND", "VTI", "VXUS", "GLD", "MSFT"]
 prices = pm._synthetic_prices(TK)
@@ -32,7 +32,7 @@ out = recommend_for_client("samples/snaptrade_positions.json", "samples/snaptrad
 assert out["status"] == "ok"
 
 # 4. explain=True without a key fails clearly (with a key, see test_llm.py)
-import llm_client as lc
+from engine import llm_client as lc
 if not lc.llm_configured():
     try:
         recommend_for_client("samples/snaptrade_positions.json", "samples/snaptrade_balances.json",

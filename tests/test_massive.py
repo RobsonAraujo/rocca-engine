@@ -1,6 +1,6 @@
 """Checks with the user's Massive (Polygon) news format."""
 import json, subprocess, sys, tempfile, copy
-import news_ingest as ni, portfolio_model as pm
+from engine import news_ingest as ni, portfolio_model as pm
 
 S = json.load(open("samples/massive_news_sample.json"))
 TK = ["AAPL", "TSLA", "NVDA", "MSFT", "VTI", "VXUS", "BND", "GLD"]
@@ -36,7 +36,7 @@ assert "provider_sentiment_hint" in prompt and "may be wrong" in prompt
 with tempfile.TemporaryDirectory() as d:
     pm._synthetic_prices(TK).to_csv(f"{d}/prices.csv")
     json.dump({"holdings": {"AAPL": 20, "TSLA": 25, "NVDA": 10}, "cash": 1500}, open(f"{d}/p.json", "w"))
-    base = [sys.executable, "run_recommendation.py", "--portfolio", f"{d}/p.json", "--prices", f"{d}/prices.csv",
+    base = [sys.executable, "-m", "scripts.run_recommendation", "--portfolio", f"{d}/p.json", "--prices", f"{d}/prices.csv",
             "--news", "samples/massive_news_sample.json", "--candidates", "VTI,VXUS,BND,GLD"]
     r = subprocess.run(base, capture_output=True, text=True, check=True)
     out = json.loads(r.stdout)

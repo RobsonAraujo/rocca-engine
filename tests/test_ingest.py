@@ -5,8 +5,8 @@ import subprocess
 import sys
 import tempfile
 
-import portfolio_model as pm
-import news_ingest as ni
+from engine import portfolio_model as pm
+from engine import news_ingest as ni
 
 TICKERS = ["AAPL", "TSLA", "NVDA", "VTI", "VXUS", "BND", "GLD"]
 AS_OF = "2026-11-27T21:00:00+00:00"
@@ -83,17 +83,17 @@ with tempfile.TemporaryDirectory() as d:
     json.dump(fmt_a, open(f"{d}/raw_news.json", "w"))
     py = sys.executable
     # raw file -> clear refusal
-    r = subprocess.run([py, "run_recommendation.py", "--portfolio", f"{d}/port.json", "--prices",
+    r = subprocess.run([py, "-m", "scripts.run_recommendation", "--portfolio", f"{d}/port.json", "--prices",
                         f"{d}/prices.csv", "--news", f"{d}/raw_news.json"], capture_output=True, text=True)
-    assert r.returncode == 2 and "news_ingest.py prompt" in r.stderr
+    assert r.returncode == 2 and "engine.news_ingest prompt" in r.stderr
     # step 1: prompt
-    r = subprocess.run([py, "news_ingest.py", "prompt", f"{d}/raw_news.json", "--tickers", ",".join(TICKERS)],
+    r = subprocess.run([py, "-m", "engine.news_ingest", "prompt", f"{d}/raw_news.json", "--tickers", ",".join(TICKERS)],
                        capture_output=True, text=True, check=True)
     # step 2: "LLM" scores it
     scored = ni.parse_llm_reply(fake_llm(r.stdout))
     json.dump(scored, open(f"{d}/scored.json", "w"))
     # step 3: recommendation with news
-    r = subprocess.run([py, "run_recommendation.py", "--portfolio", f"{d}/port.json", "--prices",
+    r = subprocess.run([py, "-m", "scripts.run_recommendation", "--portfolio", f"{d}/port.json", "--prices",
                         f"{d}/prices.csv", "--news", f"{d}/scored.json", "--news-log", f"{d}/log.jsonl"],
                        capture_output=True, text=True, check=True)
     out = json.loads(r.stdout)
@@ -102,6 +102,6 @@ with tempfile.TemporaryDirectory() as d:
     assert "elevated_event_risk" in tsla["reason_codes"]
     assert sum(1 for _ in open(f"{d}/log.jsonl")) == len(TICKERS)
     # inspect command works
-    subprocess.run([py, "news_ingest.py", "inspect", f"{d}/raw_news.json"], check=True, capture_output=True)
+    subprocess.run([py, "-m", "engine.news_ingest", "inspect", f"{d}/raw_news.json"], check=True, capture_output=True)
 
 print("\nALL INGEST CHECKS PASSED")

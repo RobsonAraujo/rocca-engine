@@ -542,7 +542,7 @@ def recommend(holdings: dict[str, float], cash: float, prices: pd.DataFrame,
     alpha = cfg.information_coefficient * sigma * z
     signal_info, sig_breakdown = None, {}
     if cfg.return_model == "signals":
-        import signals as sg
+        from . import signals as sg
         scfg = cfg.signal_config or sg.SignalConfig(market_proxy=cfg.market_proxy)
         fc = sg.forecast(prices[modeled], scfg)
         alpha = np.array([fc["alpha"].get(t, 0.0) for t in modeled])

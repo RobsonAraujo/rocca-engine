@@ -46,8 +46,8 @@ You need:
 - **Windows:** open the `rocca-engine` folder in File Explorer, click the address bar, type
   `powershell`, and press Enter. A terminal opens already inside the folder.
 
-Check you are in the right place: type `ls` (Mac) or `dir` (Windows). You should see files such as
-`quickstart.py` and `README.md`.
+Check you are in the right place: type `ls` (Mac) or `dir` (Windows). You should see `README.md`
+and folders such as `engine`, `api` and `scripts`. Run every command in this guide from here.
 
 ---
 
@@ -131,7 +131,7 @@ MASSIVE_API_KEY=...your key...
 ## Step 6: Run it
 
 ```
-python3 quickstart.py
+python3 -m scripts.quickstart
 ```
 
 What you should see, in order:
@@ -155,8 +155,22 @@ To get fresh prices later, delete the `data` folder and run the command again.
 ```
 bash run_tests.sh
 ```
-(Windows: run each `python test_....py` file listed inside `run_tests.sh`.) Every line should
-say `PASSED`. With an AI key set, the last test also calls the AI.
+(Windows: run `python -m tests.test_api`, then the same for each test listed inside
+`run_tests.sh`.) Every line should say `PASSED`. With an AI key set, the last test also calls the AI.
+
+---
+
+## Step 8 (optional): open the API in your browser
+
+```
+python3 -m api
+```
+
+Then open **http://127.0.0.1:8000/docs** in your browser. Each endpoint has a **Try it out**
+button, already filled in with the sample account: click it, then **Execute**, and the answer
+appears below. `POST /recommendations` gives the same trades as Step 6.
+
+The API runs only on your computer while that terminal is open. Press Ctrl+C there to stop it.
 
 ---
 
@@ -166,8 +180,9 @@ say `PASSED`. With an AI key set, the last test also calls the AI.
 |---|---|
 | `command not found: python3` | Python is not installed, or (Windows) use `python`. Redo Step 1 and tick "Add to PATH". |
 | `No module named ...` | You skipped Step 4, or the `(.venv)` line is not active in this terminal: run the activate line again. |
+| `No module named 'engine'` or `'scripts'` | The terminal is not inside the `rocca-engine` folder. Redo Step 3. |
 | `MASSIVE_API_KEY: not set` | The `.env` file is missing, misnamed (e.g. `.env.txt`) or not in the `rocca-engine` folder. Redo Step 5. |
-| `Massive returned no data ...` then `Falling back to DEMO prices` | Wrong key (copy it again, no spaces), a plan without daily stock data, or no internet. Details are in `data/prices_missing.json`. Demo prices are synthetic: never use them for real decisions. |
+| `Massive returned no data ...` then `Falling back to DEMO prices` | Wrong key (copy it again, no spaces), a plan without daily stock data, or no internet. Details are in `data/prices_missing.json`. Demo prices are synthetic: never use them for real decisions. If the details say `rate limited` (free plan), run `python3 -m engine.market_data --tickers AAPL,NVDA,TSLA,VOO,VTI,VXUS,BND,GLD --start 2023-12-01 --out data/prices.csv --cache data/cache` until nothing fails (each run resumes), then Step 6 again. |
 | `AI call failed ... 401` or `403` | The AI key is wrong or revoked: copy it again. |
 | `AI call failed ... 429` | Free-tier limit reached: wait a minute (or until the next day) and run again. |
 | `AI call failed ... model` | The model name is not available: add `LLM_MODEL=` with a model listed by your provider. |
